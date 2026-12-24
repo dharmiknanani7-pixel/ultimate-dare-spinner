@@ -1,44 +1,171 @@
-// ---------- Data (saved in this browser) ----------
-const load = (key, fallback) => {
-  try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; }
-};
-const save = () => {
-  try { localStorage.setItem('dareSpinner', JSON.stringify(state)); } catch { /* storage blocked */ }
-};
 
-const state = load('dareSpinner', {
-  players: ['Dharmik', 'Jenil', 'Keshva', 'Aarav'],
-  dares: ['Sing a song', 'Dance for 30 seconds', 'Tell a joke', 'Do 10 jumping jacks',
-          'Act like a robot', 'Say a tongue twister', 'Mimic an animal', 'Speak in rhymes'],
-  history: []
-});
+// ============================================
+// THE ULTIMATE DARE SPINNER
+// Supabase Multiplayer Version
+// ============================================
 
-const COLORS = ['#7c3aed', '#0369a1', '#be185d', '#4338ca', '#0f766e', '#a21caf', '#1d4ed8', '#b45309'];
-const LIMIT = 16;
+const SUPABASE_URL = 'https://egfbgsnedejadfpfwfjy.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_GCqlGA2KnXRxHP8erbtc3Q_zhshABv6';
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
 const $ = (selector) => document.querySelector(selector);
-const wheels = {
-  players: { canvas: $('#playerWheel'), list: $('#playerList'), admin: $('#adminPlayers'), angle: 0 },
-  dares:   { canvas: $('#dareWheel'),   list: $('#dareList'),   admin: $('#adminDares'),   angle: 0 }
+
+const COLORS = [
+  '#7c3aed', '#0369a1', '#be185d', '#4338ca',
+  '#0f766e', '#a21caf', '#1d4ed8', '#b45309'
+];
+
+const LIMIT = 16;
+
+let state = {
+  players: [],
+  dares: [],
+  history: []
 };
+
 let spinning = false;
 let soundOn = true;
 let audio;
+let currentSession = null;
+let lastRoundId = null;
+let channel = null;
 
-// ---------- Drawing ----------
+const wheels = {
+  players: {
+    canvas: $('#playerWheel'),
+    list: $('#playerList'),
+    admin: $('#adminPlayers'),
+    angle: 0
+  },
+  dares: {
+    canvas: $('#dareWheel'),
+    list: $('#dareList'),
+    admin: $('#adminDares'),
+    angle: 0
+  }
+};
+
+// ============================================
+// ADMIN LOGIN UI
+// ============================================
+
+const adminDialog = $('#admin');
+
+const loginSection = document.createElement('section');
+loginSection.id = 'adminLogin';
+loginSection.innerHTML = `
+  <h3>Admin Login</h3>
+  <form id="loginForm">
+    <input id="adminEmail" type="email"
+      placeholder="Admin email" required>
+    <input id="adminPassword" type="password"
+      placeholder="Admin password" required>
+    <button class="spin" type="submit">Login</button>
+    <p id="loginMessage" role="status"></p>
+  </form>
+`;
+
+adminDialog.insertBefore(loginSection, adminDialog.children[1]);
+
+const adminForms = [...document.querySelectorAll('.add')];
+const adminLists = [$('#adminPlayers'), $('#adminDares')];
+
+const logoutButton = document.createElement('button');
+logoutButton.type = 'button';
+logoutButton.className = 'ghost';
+logoutButton.textContent = 'Logout';
+logoutButton.id = 'logoutButton';
+adminDialog.insertBefore(logoutButton, adminForms[0]);
+
+function updateAdminUI() {
+  const isAdmin = !!currentSession;
+
+  loginSection.hidden = isAdmin;
+  logoutButton.hidden = !isAdmin;
+
+  adminForms.forEach(form => {
+    form.hidden = !isAdmin;
+  });
+
+  adminLists.forEach(list => {
+    list.hidden = !isAdmin;
+  });
+
+  $('#clearBtn').hidden = !isAdmin;
+
+  render();
+}
+
+// ============================================
+// DATABASE LOADING
+// ============================================
+
+async function loadData() {
+  const [playersResult, daresResult, historyResult] =
+    await Promise.all([
+      db.from('players').select('id,name').order('created_at'),
+      db.from('dares').select('id,dare_text').order('created_at'),
+      db.from('game_history')
+        .select('id,round_id,player_name,dare_text,created_at')
+        .order('created_at', { ascending: false })
+        .limit(20)
+    ]);
+
+  if (playersResult.error) {
+    console.error(playersResult.error);
+  } else {
+    state.players = playersResult.data.map(row => ({
+      id: row.id,
+      name: row.name
+    }));
+  }
+
+  if (daresResult.error) {
+    console.error(daresResult.error);
+  } else {
+    state.dares = daresResult.data.map(row => ({
+      id: row.id,
+      name: row.dare_text
+    }));
+  }
+
+  if (historyResult.error) {
+    console.error(historyResult.error);
+  } else {
+    state.history = historyResult.data;
+  }
+
+  render();
+}
+
+// ============================================
+// DRAWING THE WHEELS
+// ============================================
+
 function drawWheel(type) {
   const items = state[type];
   const ctx = wheels[type].canvas.getContext('2d');
-  const slice = (Math.PI * 2) / items.length;
+
   ctx.clearRect(0, 0, 600, 600);
+
+  if (!items.length) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '28px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No items added', 300, 300);
+    return;
+  }
+
+  const slice = (Math.PI * 2) / items.length;
 
   items.forEach((item, i) => {
     const start = -Math.PI / 2 + i * slice;
-    // Stops the last segment matching the first one
-    const color = i === items.length - 1 && i % COLORS.length === 0 ? COLORS[3] : COLORS[i % COLORS.length];
+
     ctx.beginPath();
     ctx.moveTo(300, 300);
     ctx.arc(300, 300, 300, start, start + slice);
-    ctx.fillStyle = color;
+    ctx.fillStyle = COLORS[i % COLORS.length];
     ctx.fill();
     ctx.strokeStyle = '#f3efff55';
     ctx.stroke();
@@ -50,7 +177,15 @@ function drawWheel(type) {
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.font = `600 ${type === 'players' ? 28 : 21}px Outfit, sans-serif`;
-    ctx.fillText(item.length > 22 ? item.slice(0, 21) + '…' : item, 282, 0, 220);
+
+    const name = item.name;
+    ctx.fillText(
+      name.length > 22 ? name.slice(0, 21) + '…' : name,
+      282,
+      0,
+      220
+    );
+
     ctx.restore();
   });
 
@@ -60,105 +195,432 @@ function drawWheel(type) {
   ctx.fill();
 }
 
+// ============================================
+// RENDERING
+// ============================================
+
 function render() {
-  for (const type in wheels) {
+  for (const type of ['players', 'dares']) {
+    const wheel = wheels[type];
     drawWheel(type);
-    const { list, admin } = wheels[type];
-    list.replaceChildren(...state[type].map((name) => Object.assign(document.createElement('li'), { textContent: name })));
-    admin.replaceChildren(...state[type].map((name, index) => {
-      const li = document.createElement('li');
-      const button = Object.assign(document.createElement('button'), { textContent: 'Remove', className: 'ghost' });
-      button.disabled = state[type].length <= 2;
-      button.onclick = () => { state[type].splice(index, 1); save(); render(); };
-      li.append(name, button);
-      return li;
-    }));
+
+    wheel.list.replaceChildren(
+      ...state[type].map(item => {
+        const li = document.createElement('li');
+        li.textContent = item.name;
+        return li;
+      })
+    );
+
+    wheel.admin.replaceChildren(
+      ...state[type].map((item, index) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+
+        button.textContent = 'Remove';
+        button.className = 'ghost';
+        button.disabled = state[type].length <= 2;
+
+        button.onclick = () => removeItem(type, item.id);
+
+        li.append(item.name, button);
+        return li;
+      })
+    );
   }
-  $('#history').replaceChildren(...state.history.map((text) =>
-    Object.assign(document.createElement('li'), { textContent: text })));
-  if (!state.history.length) $('#history').textContent = 'No spins yet. Spin a wheel to start.';
+
+  $('#history').replaceChildren(
+    ...state.history.map(item => {
+      const li = document.createElement('li');
+      li.textContent =
+        `${item.player_name}: ${item.dare_text}`;
+      return li;
+    })
+  );
+
+  if (!state.history.length) {
+    $('#history').textContent = 'No spins yet. Spin a wheel to start.';
+  }
 }
 
-// ---------- Sound ----------
+// ============================================
+// SOUND
+// ============================================
+
 function beep(frequency, length = 0.05) {
   if (!soundOn) return;
-  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+
+  audio ||= new (
+    window.AudioContext || window.webkitAudioContext
+  )();
+
   audio.resume();
+
   const osc = audio.createOscillator();
   const gain = audio.createGain();
+
   osc.frequency.value = frequency;
   gain.gain.setValueAtTime(0.08, audio.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + length);
+  gain.gain.exponentialRampToValueAtTime(
+    0.001,
+    audio.currentTime + length
+  );
+
   osc.connect(gain).connect(audio.destination);
   osc.start();
   osc.stop(audio.currentTime + length);
 }
 
-// ---------- Spinning ----------
-function spinWheel(type) {
+// ============================================
+// WHEEL ANIMATION
+// ============================================
+
+function spinWheel(type, selectedName) {
   const wheel = wheels[type];
   const items = state[type];
-  const index = Math.floor(Math.random() * items.length);
+
+  const index = items.findIndex(item => item.name === selectedName);
+
+  if (index < 0) return Promise.resolve();
+
   const center = (index + 0.5) * (360 / items.length);
-  // 5 full turns, then stop with the chosen segment under the top pointer
-  wheel.angle += 1800 + ((360 - center - (wheel.angle % 360)) + 360) % 360;
+
+  wheel.angle +=
+    1800 + ((360 - center - (wheel.angle % 360)) + 360) % 360;
+
   wheel.canvas.style.transform = `rotate(${wheel.angle}deg)`;
 
   const ticks = setInterval(() => beep(500), 180);
-  return new Promise((resolve) => setTimeout(() => {
-    clearInterval(ticks);
-    beep(900, 0.35);
-    resolve(items[index]);
-  }, 4100));
-}
 
-async function play(types) {
-  if (spinning) return;
-  setSpinning(true);
-  const results = [];
-  for (const type of types) results.push(await spinWheel(type));
-
-  const text = results.join('\n');
-  $('#resultTitle').textContent = types.length === 2 ? 'Your dare' : types[0] === 'players' ? 'Selected player' : 'Selected dare';
-  $('#resultText').textContent = text;
-  $('#result').showModal();
-  state.history.unshift(results.join(': '));
-  state.history.length = Math.min(state.history.length, 20);
-  save();
-  render();
-  setSpinning(false);
+  return new Promise(resolve => {
+    setTimeout(() => {
+      clearInterval(ticks);
+      beep(900, 0.35);
+      resolve();
+    }, 4100);
+  });
 }
 
 function setSpinning(value) {
   spinning = value;
-  document.querySelectorAll('.spin:not(dialog .spin), #adminBtn, #clearBtn').forEach((b) => { b.disabled = value; });
-  $('#gameStatus').textContent = value ? 'Spinning…' : 'Ready to spin';
+
+  document.querySelectorAll(
+    '.spin:not(dialog .spin), #adminBtn, #clearBtn'
+  ).forEach(button => {
+    button.disabled = value;
+  });
+
+  $('#gameStatus').textContent =
+    value ? 'Spinning…' : 'Ready to spin';
 }
 
-// ---------- Buttons ----------
-$('#spinBoth').onclick = () => play(['players', 'dares']);
-document.querySelectorAll('[data-spin]').forEach((b) => { b.onclick = () => play([b.dataset.spin]); });
-$('#adminBtn').onclick = () => $('#admin').showModal();
-$('#clearBtn').onclick = () => { state.history = []; save(); render(); };
-$('#soundBtn').onclick = (event) => {
-  soundOn = !soundOn;
-  event.target.textContent = soundOn ? 'Sound on' : 'Sound off';
-  event.target.setAttribute('aria-pressed', soundOn);
+// ============================================
+// SHOW SHARED RESULT
+// ============================================
+
+async function showRound(result) {
+  if (spinning) return;
+
+  if (!state.players.length || !state.dares.length) {
+    return;
+  }
+
+  setSpinning(true);
+
+  await Promise.all([
+    spinWheel('players', result.player_name),
+    spinWheel('dares', result.dare_text)
+  ]);
+
+  $('#resultTitle').textContent = 'Your dare';
+  $('#resultText').textContent =
+    `${result.player_name}\n${result.dare_text}`;
+
+  if (!$('#result').open) {
+    $('#result').showModal();
+  }
+
+  setSpinning(false);
+}
+
+// ============================================
+// PUBLIC MULTIPLAYER SPIN
+// ============================================
+
+async function play() {
+  if (spinning) return;
+
+  if (!state.players.length || !state.dares.length) {
+    alert('The admin needs to add players and dares first.');
+    return;
+  }
+
+  setSpinning(true);
+
+  $('#gameStatus').textContent = 'Choosing a player and dare…';
+
+  const { data, error } = await db.rpc('start_dare_round');
+
+  if (error) {
+    console.error(error);
+    alert('Could not start the round. Please try again.');
+    setSpinning(false);
+    return;
+  }
+
+  lastRoundId = String(data.round_id);
+
+  // The RPC selects both results on the server.
+  // Other connected visitors receive the same round through Realtime.
+  setSpinning(false);
+  await showRound(data);
+}
+
+// ============================================
+// ADMIN: ADD AND REMOVE
+// ============================================
+
+async function addItem(type, value) {
+  if (!currentSession) {
+    alert('Please log in as admin first.');
+    return;
+  }
+
+  if (state[type].length >= LIMIT) {
+    alert(`You can have up to ${LIMIT}. Remove one first.`);
+    return;
+  }
+
+  const table = type === 'players' ? 'players' : 'dares';
+
+  const record = type === 'players'
+    ? { name: value }
+    : { dare_text: value };
+
+  const { error } = await db.from(table).insert(record);
+
+  if (error) {
+    console.error(error);
+    alert('Could not add this item. Please try again.');
+  }
+}
+
+async function removeItem(type, id) {
+  if (!currentSession || state[type].length <= 2) return;
+
+  const table = type === 'players' ? 'players' : 'dares';
+
+  const { error } = await db.from(table).delete().eq('id', id);
+
+  if (error) {
+    console.error(error);
+    alert('Could not remove this item.');
+  }
+}
+
+// ============================================
+// ADMIN LOGIN
+// ============================================
+
+$('#loginForm').onsubmit = async event => {
+  event.preventDefault();
+
+  const email = $('#adminEmail').value.trim();
+  const password = $('#adminPassword').value;
+  const message = $('#loginMessage');
+
+  message.textContent = 'Logging in…';
+
+  const { data, error } = await db.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if (error) {
+    message.textContent = 'Login failed. Check your email and password.';
+    console.error(error);
+    return;
+  }
+
+  currentSession = data.session;
+  $('#adminPassword').value = '';
+
+  message.textContent = 'Login successful!';
+  updateAdminUI();
 };
-document.querySelectorAll('.add').forEach((form) => {
-  form.onsubmit = (event) => {
+
+logoutButton.onclick = async () => {
+  await db.auth.signOut();
+  currentSession = null;
+  updateAdminUI();
+};
+
+// ============================================
+// ADMIN ADD FORMS
+// ============================================
+
+adminForms.forEach(form => {
+  form.onsubmit = async event => {
     event.preventDefault();
+
     const input = form.querySelector('input');
     const value = input.value.trim();
-    const items = state[form.dataset.type];
+    const type = form.dataset.type;
+
     if (!value) return;
-    if (items.length >= LIMIT) return alert(`You can have up to ${LIMIT}. Remove one first.`);
-    items.push(value);
+
+    await addItem(type, value);
     input.value = '';
-    save();
-    render();
   };
 });
 
-render();
-document.fonts?.ready.then(render); // redraw once the web font has loaded
+// ============================================
+// CLEAR HISTORY (ADMIN ONLY)
+// ============================================
+
+$('#clearBtn').onclick = async () => {
+  if (!currentSession) return;
+
+  if (!confirm('Clear the entire game history?')) return;
+
+  const { error } = await db
+    .from('game_history')
+    .delete()
+    .not('id', 'is', null);
+
+  if (error) {
+    console.error(error);
+    alert('Could not clear history.');
+  }
+};
+
+// ============================================
+// REALTIME CONNECTION
+// ============================================
+
+function connectRealtime() {
+  if (channel) {
+    db.removeChannel(channel);
+  }
+
+  channel = db
+    .channel('dare-spinner-live')
+
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'players'
+      },
+      loadData
+    )
+
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'dares'
+      },
+      loadData
+    )
+
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'game_history'
+      },
+      loadData
+    )
+
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'game_state'
+      },
+      async payload => {
+        const row = payload.new;
+        const roundId = String(row.round_id);
+
+        if (
+          row.status === 'completed' &&
+          row.player_name &&
+          row.dare_text &&
+          roundId !== lastRoundId
+        ) {
+          lastRoundId = roundId;
+
+          await showRound({
+            player_name: row.player_name,
+            dare_text: row.dare_text
+          });
+        }
+      }
+    )
+
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        $('#online').textContent = 'Live multiplayer connected';
+        $('#gameStatus').textContent = 'Ready to spin';
+      } else {
+        $('#online').textContent = 'Connecting to multiplayer…';
+      }
+    });
+}
+
+// ============================================
+// BUTTONS
+// ============================================
+
+$('#spinBoth').onclick = play;
+
+document.querySelectorAll('[data-spin]').forEach(button => {
+  button.onclick = play;
+});
+
+$('#adminBtn').onclick = () => {
+  if (!adminDialog.open) {
+    adminDialog.showModal();
+  }
+};
+
+$('#soundBtn').onclick = event => {
+  soundOn = !soundOn;
+
+  event.target.textContent = soundOn ? 'Sound on' : 'Sound off';
+  event.target.setAttribute('aria-pressed', soundOn);
+};
+
+// ============================================
+// START APPLICATION
+// ============================================
+
+async function startApp() {
+  const { data, error } = await db.auth.getSession();
+
+  if (error) {
+    console.error(error);
+  }
+
+  currentSession = data?.session || null;
+
+  updateAdminUI();
+
+  await loadData();
+
+  connectRealtime();
+
+  db.auth.onAuthStateChange((_event, session) => {
+    currentSession = session;
+    updateAdminUI();
+  });
+}
+
+startApp();
+
+document.fonts?.ready.then(render);
