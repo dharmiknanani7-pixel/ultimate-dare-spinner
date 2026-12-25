@@ -104,10 +104,16 @@ function updateAdminUI() {
 async function loadData() {
   const [playersResult, daresResult, historyResult] =
     await Promise.all([
-      db.from('players').select('id,name').order('created_at'),
-      db.from('dares').select('id,dare_text').order('created_at'),
+      db.from('players')
+        .select('id,name')
+        .order('created_at'),
+
+      db.from('dares')
+        .select('id,dare_text')
+        .order('created_at'),
+
       db.from('game_history')
-        .select('id,round_id,player_name,dare_text,created_at')
+        .select('id,round_id,player_name,dare_text,created_at,status')
         .order('created_at', { ascending: false })
         .limit(20)
     ]);
@@ -213,7 +219,7 @@ function render() {
     );
 
     wheel.admin.replaceChildren(
-      ...state[type].map((item, index) => {
+      ...state[type].map(item => {
         const li = document.createElement('li');
         const button = document.createElement('button');
 
@@ -229,18 +235,74 @@ function render() {
     );
   }
 
+  // HISTORY WITH DONE / PENDING STATUS
+
   $('#history').replaceChildren(
     ...state.history.map(item => {
       const li = document.createElement('li');
-      li.textContent =
-        `${item.player_name}: ${item.dare_text}`;
+
+      const details = document.createElement('span');
+      details.textContent =
+        `${item.player_name}: ${item.dare_text} — `;
+
+      const status = document.createElement('strong');
+      status.textContent =
+        item.status === 'done' ? 'Done' : 'Pending';
+
+      status.style.color =
+        item.status === 'done' ? '#22c55e' : '#f59e0b';
+
+      li.append(details, status);
+
+      // Only admin can change status
+
+      if (currentSession) {
+        const button = document.createElement('button');
+
+        button.className = 'ghost';
+        button.textContent =
+          item.status === 'done' ? 'Mark Pending' : 'Mark Done';
+
+        button.onclick = () => updateDareStatus(
+          item.id,
+          item.status === 'done' ? 'pending' : 'done'
+        );
+
+        li.append(button);
+      }
+
       return li;
     })
   );
 
   if (!state.history.length) {
-    $('#history').textContent = 'No spins yet. Spin a wheel to start.';
+    $('#history').textContent =
+      'No spins yet. Spin a wheel to start.';
   }
+}
+
+// ============================================
+// UPDATE DARE STATUS (ADMIN ONLY)
+// ============================================
+
+async function updateDareStatus(id, status) {
+  if (!currentSession) {
+    alert('Please log in as admin first.');
+    return;
+  }
+
+  const { error } = await db
+    .from('game_history')
+    .update({ status })
+    .eq('id', id);
+
+  if (error) {
+    console.error(error);
+    alert('Could not update dare status. Please check admin permissions.');
+    return;
+  }
+
+  await loadData();
 }
 
 // ============================================
@@ -370,8 +432,6 @@ async function play() {
 
   lastRoundId = String(data.round_id);
 
-  // The RPC selects both results on the server.
-  // Other connected visitors receive the same round through Realtime.
   setSpinning(false);
   await showRound(data);
 }
@@ -526,10 +586,12 @@ function connectRealtime() {
       loadData
     )
 
+    // Listen for new history AND status changes
+
     .on(
       'postgres_changes',
       {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'game_history'
       },
