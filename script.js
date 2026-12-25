@@ -1,7 +1,7 @@
 
 // ============================================
 // THE ULTIMATE DARE SPINNER
-// Supabase Multiplayer Version
+// PICNIC EDITION - SUPABASE MULTIPLAYER
 // ============================================
 
 const SUPABASE_URL = 'https://egfbgsnedejadfpfwfjy.supabase.co';
@@ -9,7 +9,7 @@ const SUPABASE_KEY = 'sb_publishable_GCqlGA2KnXRxHP8erbtc3Q_zhshABv6';
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const $ = (selector) => document.querySelector(selector);
+const $ = selector => document.querySelector(selector);
 
 const COLORS = [
   '#7c3aed', '#0369a1', '#be185d', '#4338ca',
@@ -30,6 +30,8 @@ let audio;
 let currentSession = null;
 let lastRoundId = null;
 let channel = null;
+let currentRoundId = null;
+let alreadyVoted = false;
 
 const wheels = {
   players: {
@@ -47,13 +49,31 @@ const wheels = {
 };
 
 // ============================================
-// ADMIN LOGIN UI
+// SAFE LOCAL VOTER ID
+// ============================================
+
+function getVoterId() {
+  let id = localStorage.getItem('picnic_voter_id');
+
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem('picnic_voter_id', id);
+  }
+
+  return id;
+}
+
+const voterId = getVoterId();
+
+// ============================================
+// ADMIN LOGIN
 // ============================================
 
 const adminDialog = $('#admin');
 
 const loginSection = document.createElement('section');
 loginSection.id = 'adminLogin';
+
 loginSection.innerHTML = `
   <h3>Admin Login</h3>
   <form id="loginForm">
@@ -66,17 +86,27 @@ loginSection.innerHTML = `
   </form>
 `;
 
-adminDialog.insertBefore(loginSection, adminDialog.children[1]);
+if (adminDialog) {
+  adminDialog.insertBefore(loginSection, adminDialog.children[1]);
+}
 
 const adminForms = [...document.querySelectorAll('.add')];
-const adminLists = [$('#adminPlayers'), $('#adminDares')];
+
+const adminLists = [
+  $('#adminPlayers'),
+  $('#adminDares')
+].filter(Boolean);
 
 const logoutButton = document.createElement('button');
+
 logoutButton.type = 'button';
 logoutButton.className = 'ghost';
 logoutButton.textContent = 'Logout';
 logoutButton.id = 'logoutButton';
-adminDialog.insertBefore(logoutButton, adminForms[0]);
+
+if (adminDialog) {
+  adminDialog.insertBefore(logoutButton, adminForms[0]);
+}
 
 function updateAdminUI() {
   const isAdmin = !!currentSession;
@@ -92,7 +122,9 @@ function updateAdminUI() {
     list.hidden = !isAdmin;
   });
 
-  $('#clearBtn').hidden = !isAdmin;
+  if ($('#clearBtn')) {
+    $('#clearBtn').hidden = !isAdmin;
+  }
 
   render();
 }
@@ -115,7 +147,7 @@ async function loadData() {
       db.from('game_history')
         .select('id,round_id,player_name,dare_text,created_at,status')
         .order('created_at', { ascending: false })
-        .limit(20)
+        .limit(1000)
     ]);
 
   if (playersResult.error) {
@@ -143,15 +175,20 @@ async function loadData() {
   }
 
   render();
+  renderLeaderboard();
 }
 
 // ============================================
-// DRAWING THE WHEELS
+// WHEEL DRAWING
 // ============================================
 
 function drawWheel(type) {
   const items = state[type];
-  const ctx = wheels[type].canvas.getContext('2d');
+  const canvas = wheels[type].canvas;
+
+  if (!canvas) return;
+
+  const ctx = canvas.getContext('2d');
 
   ctx.clearRect(0, 0, 600, 600);
 
@@ -173,18 +210,22 @@ function drawWheel(type) {
     ctx.arc(300, 300, 300, start, start + slice);
     ctx.fillStyle = COLORS[i % COLORS.length];
     ctx.fill();
+
     ctx.strokeStyle = '#f3efff55';
     ctx.stroke();
 
     ctx.save();
     ctx.translate(300, 300);
     ctx.rotate(start + slice / 2);
+
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
+
     ctx.font = `600 ${type === 'players' ? 28 : 21}px Outfit, sans-serif`;
 
     const name = item.name;
+
     ctx.fillText(
       name.length > 22 ? name.slice(0, 21) + '…' : name,
       282,
@@ -208,44 +249,58 @@ function drawWheel(type) {
 function render() {
   for (const type of ['players', 'dares']) {
     const wheel = wheels[type];
+
     drawWheel(type);
 
-    wheel.list.replaceChildren(
-      ...state[type].map(item => {
-        const li = document.createElement('li');
-        li.textContent = item.name;
-        return li;
-      })
-    );
+    if (wheel.list) {
+      wheel.list.replaceChildren(
+        ...state[type].map(item => {
+          const li = document.createElement('li');
+          li.textContent = item.name;
+          return li;
+        })
+      );
+    }
 
-    wheel.admin.replaceChildren(
-      ...state[type].map(item => {
-        const li = document.createElement('li');
-        const button = document.createElement('button');
+    if (wheel.admin) {
+      wheel.admin.replaceChildren(
+        ...state[type].map(item => {
+          const li = document.createElement('li');
+          const button = document.createElement('button');
 
-        button.textContent = 'Remove';
-        button.className = 'ghost';
-        button.disabled = state[type].length <= 2;
+          button.textContent = 'Remove';
+          button.className = 'ghost';
+          button.disabled = state[type].length <= 2;
 
-        button.onclick = () => removeItem(type, item.id);
+          button.onclick = () => removeItem(type, item.id);
 
-        li.append(item.name, button);
-        return li;
-      })
-    );
+          li.append(item.name, button);
+          return li;
+        })
+      );
+    }
   }
 
-  // HISTORY WITH DONE / PENDING STATUS
+  renderHistory();
+  renderLeaderboard();
+}
 
-  $('#history').replaceChildren(
-    ...state.history.map(item => {
+function renderHistory() {
+  const history = $('#history');
+
+  if (!history) return;
+
+  history.replaceChildren(
+    ...state.history.slice(0, 20).map(item => {
       const li = document.createElement('li');
 
       const details = document.createElement('span');
+
       details.textContent =
         `${item.player_name}: ${item.dare_text} — `;
 
       const status = document.createElement('strong');
+
       status.textContent =
         item.status === 'done' ? 'Done' : 'Pending';
 
@@ -254,12 +309,11 @@ function render() {
 
       li.append(details, status);
 
-      // Only admin can change status
-
       if (currentSession) {
         const button = document.createElement('button');
 
         button.className = 'ghost';
+
         button.textContent =
           item.status === 'done' ? 'Mark Pending' : 'Mark Done';
 
@@ -276,13 +330,55 @@ function render() {
   );
 
   if (!state.history.length) {
-    $('#history').textContent =
-      'No spins yet. Spin a wheel to start.';
+    history.textContent = 'No spins yet. Spin a wheel to start.';
   }
 }
 
 // ============================================
-// UPDATE DARE STATUS (ADMIN ONLY)
+// LEADERBOARD
+// Points: 1 point for each completed dare
+// ============================================
+
+function renderLeaderboard() {
+  const list = $('#leaderboardList');
+
+  if (!list) return;
+
+  const scores = {};
+
+  state.history.forEach(item => {
+    if (item.status !== 'done') return;
+
+    const names = item.player_name.split(',').map(name => name.trim());
+
+    names.forEach(name => {
+      if (!name) return;
+      scores[name] = (scores[name] || 0) + 1;
+    });
+  });
+
+  const rankings = Object.entries(scores)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+
+  list.replaceChildren(
+    ...rankings.map(([name, points], index) => {
+      const li = document.createElement('li');
+
+      li.textContent =
+        `${index + 1}. ${name} — ${points} points`;
+
+      return li;
+    })
+  );
+
+  if (!rankings.length) {
+    list.textContent = 'Complete dares to appear on the leaderboard!';
+  }
+}
+
+// ============================================
+// DARE STATUS - ADMIN ONLY
 // ============================================
 
 async function updateDareStatus(id, status) {
@@ -298,7 +394,7 @@ async function updateDareStatus(id, status) {
 
   if (error) {
     console.error(error);
-    alert('Could not update dare status. Please check admin permissions.');
+    alert('Could not update dare status.');
     return;
   }
 
@@ -306,7 +402,7 @@ async function updateDareStatus(id, status) {
 }
 
 // ============================================
-// SOUND
+// SOUND EFFECTS
 // ============================================
 
 function beep(frequency, length = 0.05) {
@@ -322,15 +418,100 @@ function beep(frequency, length = 0.05) {
   const gain = audio.createGain();
 
   osc.frequency.value = frequency;
+
   gain.gain.setValueAtTime(0.08, audio.currentTime);
+
   gain.gain.exponentialRampToValueAtTime(
     0.001,
     audio.currentTime + length
   );
 
   osc.connect(gain).connect(audio.destination);
+
   osc.start();
   osc.stop(audio.currentTime + length);
+}
+
+function victorySound() {
+  beep(523, 0.15);
+
+  setTimeout(() => beep(659, 0.15), 150);
+  setTimeout(() => beep(784, 0.3), 300);
+}
+
+// ============================================
+// COUNTDOWN
+// ============================================
+
+async function countdown() {
+  const overlay = $('#countdownOverlay');
+  const number = $('#countdownNumber');
+
+  if (!overlay || !number) return;
+
+  overlay.hidden = false;
+
+  for (const value of ['3', '2', '1', 'GO!']) {
+    number.textContent = value;
+
+    beep(value === 'GO!' ? 900 : 500, 0.15);
+
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
+
+  overlay.hidden = true;
+}
+
+// ============================================
+// CONFETTI
+// ============================================
+
+function launchConfetti() {
+  const layer = $('#confettiLayer');
+
+  if (!layer) return;
+
+  layer.replaceChildren();
+
+  for (let i = 0; i < 65; i++) {
+    const piece = document.createElement('span');
+
+    piece.className = 'confetti-piece';
+
+    piece.style.left = Math.random() * 100 + '%';
+    piece.style.animationDelay = Math.random() * 1.5 + 's';
+    piece.style.background = COLORS[i % COLORS.length];
+
+    layer.appendChild(piece);
+  }
+
+  setTimeout(() => layer.replaceChildren(), 4000);
+}
+
+// ============================================
+// SNOWFALL
+// ============================================
+
+function createSnowfall() {
+  const layer = $('#snowLayer');
+
+  if (!layer || layer.dataset.ready) return;
+
+  layer.dataset.ready = 'true';
+
+  for (let i = 0; i < 35; i++) {
+    const snow = document.createElement('span');
+
+    snow.className = 'snowflake';
+    snow.textContent = '❄';
+
+    snow.style.left = Math.random() * 100 + '%';
+    snow.style.animationDuration = (5 + Math.random() * 8) + 's';
+    snow.style.animationDelay = Math.random() * 8 + 's';
+    snow.style.opacity = 0.3 + Math.random() * 0.6;
+
+    layer.appendChild(snow);
+  }
 }
 
 // ============================================
@@ -343,7 +524,9 @@ function spinWheel(type, selectedName) {
 
   const index = items.findIndex(item => item.name === selectedName);
 
-  if (index < 0) return Promise.resolve();
+  if (index < 0 || !wheel.canvas) {
+    return Promise.resolve();
+  }
 
   const center = (index + 0.5) * (360 / items.length);
 
@@ -363,6 +546,10 @@ function spinWheel(type, selectedName) {
   });
 }
 
+// ============================================
+// SPINNING STATUS
+// ============================================
+
 function setSpinning(value) {
   spinning = value;
 
@@ -372,34 +559,49 @@ function setSpinning(value) {
     button.disabled = value;
   });
 
-  $('#gameStatus').textContent =
-    value ? 'Spinning…' : 'Ready to spin';
+  if ($('#gameStatus')) {
+    $('#gameStatus').textContent =
+      value ? 'Spinning…' : 'Ready to spin';
+  }
 }
 
 // ============================================
-// SHOW SHARED RESULT
+// SHARED ROUND RESULT
 // ============================================
 
-async function showRound(result) {
+async function showRound(result, roundId) {
   if (spinning) return;
 
-  if (!state.players.length || !state.dares.length) {
-    return;
-  }
+  if (!state.players.length || !state.dares.length) return;
 
   setSpinning(true);
+
+  currentRoundId = roundId || null;
+  alreadyVoted = false;
 
   await Promise.all([
     spinWheel('players', result.player_name),
     spinWheel('dares', result.dare_text)
   ]);
 
-  $('#resultTitle').textContent = 'Your dare';
-  $('#resultText').textContent =
-    `${result.player_name}\n${result.dare_text}`;
+  if ($('#resultTitle')) {
+    $('#resultTitle').textContent = 'Your picnic dare!';
+  }
 
-  if (!$('#result').open) {
+  if ($('#resultText')) {
+    $('#resultText').textContent =
+      `${result.player_name}\n${result.dare_text}`;
+  }
+
+  if ($('#result') && !$('#result').open) {
     $('#result').showModal();
+  }
+
+  launchConfetti();
+  victorySound();
+
+  if (currentRoundId) {
+    await loadVotes();
   }
 
   setSpinning(false);
@@ -419,7 +621,15 @@ async function play() {
 
   setSpinning(true);
 
-  $('#gameStatus').textContent = 'Choosing a player and dare…';
+  if ($('#gameStatus')) {
+    $('#gameStatus').textContent = 'Get ready!';
+  }
+
+  await countdown();
+
+  if ($('#gameStatus')) {
+    $('#gameStatus').textContent = 'Choosing a player and dare…';
+  }
 
   const { data, error } = await db.rpc('start_dare_round');
 
@@ -432,12 +642,236 @@ async function play() {
 
   lastRoundId = String(data.round_id);
 
+  currentRoundId = lastRoundId;
+  alreadyVoted = false;
+
+  await Promise.all([
+    spinWheel('players', data.player_name),
+    spinWheel('dares', data.dare_text)
+  ]);
+
+  if ($('#resultTitle')) {
+    $('#resultTitle').textContent = 'Your picnic dare!';
+  }
+
+  if ($('#resultText')) {
+    $('#resultText').textContent =
+      `${data.player_name}\n${data.dare_text}`;
+  }
+
+  if ($('#result') && !$('#result').open) {
+    $('#result').showModal();
+  }
+
+  launchConfetti();
+  victorySound();
+
+  await loadVotes();
+
   setSpinning(false);
-  await showRound(data);
 }
 
 // ============================================
-// ADMIN: ADD AND REMOVE
+// GROUP DARE MODE
+// ============================================
+
+function toggleGroupMode() {
+  const panel = $('#groupModePanel');
+
+  if (!panel) return;
+
+  panel.hidden = !panel.hidden;
+}
+
+function startGroupDare() {
+  if (spinning) return;
+
+  if (state.players.length < 2 || !state.dares.length) {
+    alert('Add at least two players and one dare first.');
+    return;
+  }
+
+  const size = Number($('#groupSize')?.value || 3);
+
+  const shuffled = [...state.players]
+    .sort(() => Math.random() - 0.5);
+
+  const group = shuffled
+    .slice(0, Math.min(size, shuffled.length))
+    .map(player => player.name);
+
+  const dare =
+    state.dares[Math.floor(Math.random() * state.dares.length)];
+
+  if ($('#groupResult')) {
+    $('#groupResult').textContent =
+      `GROUP: ${group.join(', ')}\n\nDARE: ${dare.name}`;
+  }
+
+  launchConfetti();
+  victorySound();
+}
+
+// ============================================
+// MYSTERY DARE MODE
+// ============================================
+
+function toggleMysteryMode() {
+  const panel = $('#mysteryDarePanel');
+
+  if (!panel) return;
+
+  panel.hidden = !panel.hidden;
+}
+
+function revealMysteryDare() {
+  if (!state.dares.length) {
+    alert('No dares available yet.');
+    return;
+  }
+
+  const dare =
+    state.dares[Math.floor(Math.random() * state.dares.length)];
+
+  const output = $('#mysteryDareText');
+
+  if (output) {
+    output.textContent = dare.name;
+  }
+
+  launchConfetti();
+  victorySound();
+}
+
+// ============================================
+// AUDIENCE VOTING
+// ============================================
+
+async function loadVotes() {
+  if (!currentRoundId) return;
+
+  const { data, error } = await db
+    .from('game_votes')
+    .select('vote_type,voter_id')
+    .eq('round_id', currentRoundId);
+
+  if (error) {
+    console.error('Vote loading error:', error);
+    return;
+  }
+
+  const counts = {
+    legendary: 0,
+    hilarious: 0,
+    amazing: 0
+  };
+
+  alreadyVoted = false;
+
+  data.forEach(vote => {
+    if (counts[vote.vote_type] !== undefined) {
+      counts[vote.vote_type]++;
+    }
+
+    if (vote.voter_id === voterId) {
+      alreadyVoted = true;
+    }
+  });
+
+  if ($('#legendaryVotes')) {
+    $('#legendaryVotes').textContent = counts.legendary;
+  }
+
+  if ($('#hilariousVotes')) {
+    $('#hilariousVotes').textContent = counts.hilarious;
+  }
+
+  if ($('#amazingVotes')) {
+    $('#amazingVotes').textContent = counts.amazing;
+  }
+
+  if ($('#voteStatus')) {
+    $('#voteStatus').textContent = alreadyVoted
+      ? 'Your vote has been submitted!'
+      : 'Choose your vote!';
+  }
+
+  document.querySelectorAll('[data-vote]').forEach(button => {
+    button.disabled = alreadyVoted;
+  });
+}
+
+async function submitVote(type) {
+  if (!currentRoundId) {
+    alert('Spin first to start voting.');
+    return;
+  }
+
+  if (alreadyVoted) {
+    alert('You have already voted for this round.');
+    return;
+  }
+
+  if (!['legendary', 'hilarious', 'amazing'].includes(type)) {
+    return;
+  }
+
+  const { error } = await db
+    .from('game_votes')
+    .insert({
+      round_id: currentRoundId,
+      vote_type: type,
+      voter_id: voterId
+    });
+
+  if (error) {
+    console.error(error);
+
+    if (error.code === '23505') {
+      alreadyVoted = true;
+      await loadVotes();
+      return;
+    }
+
+    alert('Could not submit your vote. Please try again.');
+    return;
+  }
+
+  alreadyVoted = true;
+
+  await loadVotes();
+}
+
+document.querySelectorAll('[data-vote]').forEach(button => {
+  button.addEventListener('click', () => {
+    submitVote(button.dataset.vote);
+  });
+});
+
+// ============================================
+// RESULT VOTE BUTTON
+// ============================================
+
+if ($('#resultVoteBtn')) {
+  $('#resultVoteBtn').onclick = () => {
+    if ($('#result')?.open) {
+      $('#result').close();
+    }
+
+    const section = $('#votingSection');
+
+    if (section) {
+      section.hidden = false;
+      section.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+      });
+    }
+  };
+}
+
+// ============================================
+// ADMIN ADD AND REMOVE
 // ============================================
 
 async function addItem(type, value) {
@@ -462,7 +896,10 @@ async function addItem(type, value) {
   if (error) {
     console.error(error);
     alert('Could not add this item. Please try again.');
+    return;
   }
+
+  await loadData();
 }
 
 async function removeItem(type, id) {
@@ -470,12 +907,18 @@ async function removeItem(type, id) {
 
   const table = type === 'players' ? 'players' : 'dares';
 
-  const { error } = await db.from(table).delete().eq('id', id);
+  const { error } = await db
+    .from(table)
+    .delete()
+    .eq('id', id);
 
   if (error) {
     console.error(error);
     alert('Could not remove this item.');
+    return;
   }
+
+  await loadData();
 }
 
 // ============================================
@@ -497,7 +940,9 @@ $('#loginForm').onsubmit = async event => {
   });
 
   if (error) {
-    message.textContent = 'Login failed. Check your email and password.';
+    message.textContent =
+      'Login failed. Check your email and password.';
+
     console.error(error);
     return;
   }
@@ -506,12 +951,15 @@ $('#loginForm').onsubmit = async event => {
   $('#adminPassword').value = '';
 
   message.textContent = 'Login successful!';
+
   updateAdminUI();
 };
 
 logoutButton.onclick = async () => {
   await db.auth.signOut();
+
   currentSession = null;
+
   updateAdminUI();
 };
 
@@ -530,29 +978,35 @@ adminForms.forEach(form => {
     if (!value) return;
 
     await addItem(type, value);
+
     input.value = '';
   };
 });
 
 // ============================================
-// CLEAR HISTORY (ADMIN ONLY)
+// CLEAR HISTORY
 // ============================================
 
-$('#clearBtn').onclick = async () => {
-  if (!currentSession) return;
+if ($('#clearBtn')) {
+  $('#clearBtn').onclick = async () => {
+    if (!currentSession) return;
 
-  if (!confirm('Clear the entire game history?')) return;
+    if (!confirm('Clear the entire game history?')) return;
 
-  const { error } = await db
-    .from('game_history')
-    .delete()
-    .not('id', 'is', null);
+    const { error } = await db
+      .from('game_history')
+      .delete()
+      .not('id', 'is', null);
 
-  if (error) {
-    console.error(error);
-    alert('Could not clear history.');
-  }
-};
+    if (error) {
+      console.error(error);
+      alert('Could not clear history.');
+      return;
+    }
+
+    await loadData();
+  };
+}
 
 // ============================================
 // REALTIME CONNECTION
@@ -586,8 +1040,6 @@ function connectRealtime() {
       loadData
     )
 
-    // Listen for new history AND status changes
-
     .on(
       'postgres_changes',
       {
@@ -596,6 +1048,16 @@ function connectRealtime() {
         table: 'game_history'
       },
       loadData
+    )
+
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'game_votes'
+      },
+      loadVotes
     )
 
     .on(
@@ -620,16 +1082,21 @@ function connectRealtime() {
           await showRound({
             player_name: row.player_name,
             dare_text: row.dare_text
-          });
+          }, roundId);
         }
       }
     )
 
     .subscribe(status => {
       if (status === 'SUBSCRIBED') {
-        $('#online').textContent = 'Live multiplayer connected';
-        $('#gameStatus').textContent = 'Ready to spin';
-      } else {
+        if ($('#online')) {
+          $('#online').textContent = 'Live multiplayer connected';
+        }
+
+        if ($('#gameStatus')) {
+          $('#gameStatus').textContent = 'Ready to spin';
+        }
+      } else if ($('#online')) {
         $('#online').textContent = 'Connecting to multiplayer…';
       }
     });
@@ -639,30 +1106,55 @@ function connectRealtime() {
 // BUTTONS
 // ============================================
 
-$('#spinBoth').onclick = play;
+if ($('#spinBoth')) {
+  $('#spinBoth').onclick = play;
+}
 
 document.querySelectorAll('[data-spin]').forEach(button => {
   button.onclick = play;
 });
 
-$('#adminBtn').onclick = () => {
-  if (!adminDialog.open) {
-    adminDialog.showModal();
-  }
-};
+if ($('#adminBtn')) {
+  $('#adminBtn').onclick = () => {
+    if (adminDialog && !adminDialog.open) {
+      adminDialog.showModal();
+    }
+  };
+}
 
-$('#soundBtn').onclick = event => {
-  soundOn = !soundOn;
+if ($('#soundBtn')) {
+  $('#soundBtn').onclick = event => {
+    soundOn = !soundOn;
 
-  event.target.textContent = soundOn ? 'Sound on' : 'Sound off';
-  event.target.setAttribute('aria-pressed', soundOn);
-};
+    event.target.textContent = soundOn ? 'Sound on' : 'Sound off';
+
+    event.target.setAttribute('aria-pressed', soundOn);
+  };
+}
+
+if ($('#groupModeBtn')) {
+  $('#groupModeBtn').onclick = toggleGroupMode;
+}
+
+if ($('#startGroupDareBtn')) {
+  $('#startGroupDareBtn').onclick = startGroupDare;
+}
+
+if ($('#mysteryDareBtn')) {
+  $('#mysteryDareBtn').onclick = toggleMysteryMode;
+}
+
+if ($('#revealMysteryBtn')) {
+  $('#revealMysteryBtn').onclick = revealMysteryDare;
+}
 
 // ============================================
 // START APPLICATION
 // ============================================
 
 async function startApp() {
+  createSnowfall();
+
   const { data, error } = await db.auth.getSession();
 
   if (error) {
