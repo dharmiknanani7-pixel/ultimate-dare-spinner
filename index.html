@@ -1,333 +1,72 @@
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#10172b">
-  <title>Ultimate Dare Spinner | Picnic Edition</title>
-
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
+  <title>The Ultimate Dare Spinner</title>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
-
-<body class="picnic-theme">
-
-  <!-- ANIMATION LAYERS -->
-  <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
-  <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
-  <div class="sunrise-glow" aria-hidden="true"></div>
-
-  <!-- HEADER -->
+<body>
   <header class="top">
-    <div class="header-brand">
-      <span class="brand-icon">🎡</span>
-      <span class="brand-name">DARE<span>SPIN</span></span>
-    </div>
-
-    <span class="status">
-      <i></i>
-      <span id="online">Connecting to live game...</span>
-    </span>
-
+    <span class="status"><i></i><span id="online">Demo mode: 4 players online</span></span>
     <nav>
-      <button id="soundBtn" class="ghost" type="button" aria-pressed="true">
-        🔊 Sound on
-      </button>
-      <button id="adminBtn" class="ghost" type="button">
-        🛡️ Admin panel
-      </button>
+      <button id="soundBtn" class="ghost" aria-pressed="true">Sound on</button>
+      <button id="adminBtn" class="ghost">Admin panel</button>
     </nav>
   </header>
 
   <main>
-
-    <!-- HERO -->
     <section class="hero">
-      <div class="edition-label">🌅 SPECIAL SCHOOL PICNIC EDITION 🌅</div>
-
       <h1>The Ultimate Dare Spinner</h1>
-
-      <p class="hero-subtitle">
-        Spin it. Face it. Own it.
-      </p>
-
-      <div class="hero-tags">
-        <span>❄️ Magical Effects</span>
-        <span>🎉 Group Fun</span>
-        <span>🏆 Live Competition</span>
-      </div>
-
-      <button id="spinBoth" class="spin big" type="button">
-        🎡 SPIN BOTH WHEELS
-      </button>
-
-      <p id="gameStatus" role="status" aria-live="polite">
-        Ready for the picnic!
-      </p>
+      <p>Spin it. Face it. Own it.</p>
+      <button id="spinBoth" class="spin big">Spin both wheels</button>
+      <p id="gameStatus" role="status">Ready to spin</p>
     </section>
 
-    <!-- COUNTDOWN OVERLAY -->
-    <div id="countdownOverlay" class="countdown-overlay" hidden>
-      <div class="countdown-content">
-        <p>GET READY!</p>
-        <span id="countdownNumber">3</span>
-        <p>THE SPIN IS COMING...</p>
-      </div>
+    <div class="wheels">
+      <section class="card">
+        <h2>Players</h2>
+        <div class="wheel"><canvas id="playerWheel" width="600" height="600" aria-label="Player wheel"></canvas></div>
+        <ul id="playerList" class="chips"></ul>
+        <button class="spin" data-spin="players">Spin for a player</button>
+      </section>
+      <section class="card">
+        <h2>Dares</h2>
+        <div class="wheel"><canvas id="dareWheel" width="600" height="600" aria-label="Dare wheel"></canvas></div>
+        <ul id="dareList" class="chips"></ul>
+        <button class="spin" data-spin="dares">Spin for a dare</button>
+      </section>
     </div>
 
-    <!-- WHEELS -->
-    <section class="wheels">
-
-      <!-- PLAYER WHEEL -->
-      <section class="card wheel-card">
-        <div class="card-heading">
-          <span class="section-icon">👥</span>
-          <div>
-            <h2>Player Wheel</h2>
-            <p>Who will get the dare?</p>
-          </div>
-        </div>
-
-        <div class="wheel">
-          <div class="wheel-glow"></div>
-          <canvas id="playerWheel" width="600" height="600" aria-label="Player wheel"></canvas>
-        </div>
-
-        <ul id="playerList" class="chips"></ul>
-
-        <button class="spin" data-spin="players" type="button">
-          🎯 SPIN FOR PLAYER
-        </button>
-      </section>
-
-      <!-- DARE WHEEL -->
-      <section class="card wheel-card">
-        <div class="card-heading">
-          <span class="section-icon">🔥</span>
-          <div>
-            <h2>Dare Wheel</h2>
-            <p>What challenge is waiting?</p>
-          </div>
-        </div>
-
-        <div class="wheel">
-          <div class="wheel-glow"></div>
-          <canvas id="dareWheel" width="600" height="600" aria-label="Dare wheel"></canvas>
-        </div>
-
-        <ul id="dareList" class="chips"></ul>
-
-        <button class="spin" data-spin="dares" type="button">
-          🎲 SPIN FOR DARE
-        </button>
-      </section>
-
-    </section>
-
-    <!-- GAME MODES -->
-    <section class="card modes-section">
-      <div class="section-title">
-        <span>✨</span>
-        <div>
-          <h2>Picnic Game Modes</h2>
-          <p>Make the morning unforgettable!</p>
-        </div>
-      </div>
-
-      <div class="mode-grid">
-
-        <button id="groupModeBtn" class="mode-card" type="button">
-          <span class="mode-icon">👥</span>
-          <strong>Group Dare</strong>
-          <small>Challenge multiple players</small>
-        </button>
-
-        <button id="mysteryDareBtn" class="mode-card" type="button">
-          <span class="mode-icon">🎁</span>
-          <strong>Mystery Dare</strong>
-          <small>Reveal a surprise challenge</small>
-        </button>
-
-      </div>
-
-      <!-- GROUP MODE PANEL -->
-      <div id="groupModePanel" class="feature-panel" hidden>
-        <h3>👥 Group Dare Challenge</h3>
-        <p>Select players for a team challenge.</p>
-
-        <label for="groupSize">Number of players</label>
-        <select id="groupSize">
-          <option value="2">2 players</option>
-          <option value="3">3 players</option>
-          <option value="4">4 players</option>
-        </select>
-
-        <button id="startGroupDareBtn" class="spin" type="button">
-          Select Group
-        </button>
-
-        <p id="groupResult" aria-live="polite">
-          Your team will appear here.
-        </p>
-      </div>
-
-      <!-- MYSTERY MODE PANEL -->
-      <div id="mysteryDarePanel" class="feature-panel" hidden>
-        <div class="mystery-box">🎁</div>
-        <h3>Mystery Dare</h3>
-        <p id="mysteryDareText" aria-live="polite">
-          A surprise challenge is waiting!
-        </p>
-
-        <button id="revealMysteryBtn" class="spin" type="button">
-          ✨ REVEAL MYSTERY DARE
-        </button>
-      </div>
-    </section>
-
-    <!-- AUDIENCE VOTING -->
-    <section id="votingSection" class="card voting-section">
-      <div class="section-title">
-        <span>😂</span>
-        <div>
-          <h2>Audience Voting</h2>
-          <p>How entertaining was the dare?</p>
-        </div>
-      </div>
-
-      <div id="votingPrompt" class="voting-prompt">
-        Complete a dare to start audience voting!
-      </div>
-
-      <div class="vote-buttons">
-        <button class="vote-btn" type="button" data-vote="legendary" disabled>
-          🔥
-          <strong>Legendary</strong>
-          <span id="legendaryVotes">0 votes</span>
-        </button>
-
-        <button class="vote-btn" type="button" data-vote="hilarious" disabled>
-          😂
-          <strong>Hilarious</strong>
-          <span id="hilariousVotes">0 votes</span>
-        </button>
-
-        <button class="vote-btn" type="button" data-vote="amazing" disabled>
-          ⭐
-          <strong>Amazing</strong>
-          <span id="amazingVotes">0 votes</span>
-        </button>
-      </div>
-
-      <p id="voteStatus" role="status" aria-live="polite">
-        Waiting for the next dare.
-      </p>
-    </section>
-
-    <!-- LEADERBOARD -->
-    <section class="card leaderboard-section">
-      <div class="section-title">
-        <span>🏆</span>
-        <div>
-          <h2>Picnic Leaderboard</h2>
-          <p>Today's dare champions</p>
-        </div>
-      </div>
-
-      <div class="leaderboard-head">
-        <span>RANK</span>
-        <span>PLAYER</span>
-        <span>POINTS</span>
-      </div>
-
-      <ol id="leaderboardList" class="leaderboard-list">
-        <li class="leaderboard-empty">
-          Complete some dares to appear here!
-        </li>
-      </ol>
-    </section>
-
-    <!-- GAME HISTORY -->
-    <section class="card history-section">
-      <div class="section-title">
-        <span>📜</span>
-        <div>
-          <h2>Game History</h2>
-          <p>All the fun moments in one place</p>
-        </div>
-      </div>
-
+    <section class="card">
+      <h2>Game history</h2>
       <ol id="history"></ol>
-
-      <button id="clearBtn" class="ghost" type="button">
-        🗑️ Clear history
-      </button>
+      <button id="clearBtn" class="ghost">Clear history</button>
     </section>
-
   </main>
 
-  <!-- RESULT POPUP -->
-  <dialog id="result" class="result-dialog">
-    <div class="result-content">
-      <div class="result-emoji">🎉</div>
-
-      <p class="result-label">THE PICNIC CHALLENGE</p>
-
-      <h2 id="resultTitle"></h2>
-      <p id="resultText"></p>
-
-      <button id="resultVoteBtn" class="spin" type="button">
-        😂 START AUDIENCE VOTING
-      </button>
-
-      <form method="dialog">
-        <button class="ghost" type="submit">Close</button>
-      </form>
-    </div>
+  <dialog id="result">
+    <h2 id="resultTitle"></h2>
+    <p id="resultText"></p>
+    <form method="dialog"><button class="spin">Close</button></form>
   </dialog>
 
-  <!-- ADMIN PANEL -->
-  <dialog id="admin" class="admin-dialog">
-    <h2>🛡️ Admin Panel</h2>
-
-    <p>Manage players and dares for the picnic.</p>
-
+  <dialog id="admin">
+    <h2>Admin panel</h2>
     <form class="add" data-type="players">
-      <input
-        maxlength="14"
-        placeholder="New player name"
-        aria-label="New player name"
-        required
-      >
-      <button class="ghost" type="submit">Add player</button>
+      <input maxlength="14" placeholder="New player name" aria-label="New player name" required>
+      <button class="ghost">Add player</button>
     </form>
-
     <ul id="adminPlayers"></ul>
-
     <form class="add" data-type="dares">
-      <input
-        maxlength="40"
-        placeholder="New dare"
-        aria-label="New dare"
-        required
-      >
-      <button class="ghost" type="submit">Add dare</button>
+      <input maxlength="40" placeholder="New dare" aria-label="New dare" required>
+      <button class="ghost">Add dare</button>
     </form>
-
     <ul id="adminDares"></ul>
-
-    <form method="dialog">
-      <button class="spin" type="submit">Done</button>
-    </form>
+    <form method="dialog"><button class="spin">Done</button></form>
   </dialog>
-
-  <!-- SUPABASE -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-  <!-- GAME LOGIC -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
-
 </body>
 </html>
-```
