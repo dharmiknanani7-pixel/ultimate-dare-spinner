@@ -169,7 +169,7 @@ async function loadData() {
   }
 
   if (historyResult.error) {
-    console.error(historyResult.error);
+    console.error('History loading error:', historyResult.error);
   } else {
     state.history = historyResult.data;
   }
@@ -666,6 +666,10 @@ async function play() {
   launchConfetti();
   victorySound();
 
+  // FIX: Reload the latest history after every spin.
+  await loadData();
+
+  // Then load the audience votes.
   await loadVotes();
 
   setSpinning(false);
